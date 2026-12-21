@@ -1,0 +1,40 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+.venv/
+venv/
+env/
+build/
+dist/
+*.egg-info/
+.pytest_cache/
+
+# Runtime data / recordings / logs (may contain copyrighted or personal content)
+recordings/
+*.aac
+*.m4a
+*.mp3
+*.wav
+*.ts
+*.m3u8
+*.har
+recorder.log
+*.log
+evidence/
+current_playlist_url.txt
+
+# Local user settings & secrets
+xspace_tool_settings.json
+*.env
+.env.*
+cookies*.json
+*.cookie
+
+# OS / IDE
+.DS_Store
+Thumbs.db
+desktop.ini
+.idea/
+.vscode/
+*.swp
