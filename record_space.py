@@ -58,6 +58,7 @@ def find_ffmpeg(explicit=None):
     here = os.path.dirname(os.path.abspath(__file__))
     cands += [
         os.path.join(here, "ffmpeg.exe"),
+        os.path.join(os.path.dirname(os.path.abspath(sys.executable)), "ffmpeg.exe"),
         r"D:\ffmpeg\bin\ffmpeg.exe",
         r"C:\ffmpeg\bin\ffmpeg.exe",
         r"C:\ffmpeg\ffmpeg.exe",

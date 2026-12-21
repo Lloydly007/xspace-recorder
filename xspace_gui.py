@@ -32,12 +32,27 @@ from record_space import Recorder, find_ffmpeg, safe_filename, utcnow
 from xspace_record import DEFAULT_QUERY_ID, WEB_BEARER, XSpaceClient, extract_playback, parse_space_id
 from xspace_player import AacLivePlayer, find_ffplay
 
+def _resource_dir():
+    """Directory that holds bundled resources (assets). PyInstaller onefile extracts to _MEIPASS."""
+    if getattr(sys, "frozen", False) and hasattr(sys, "_MEIPASS"):
+        return sys._MEIPASS
+    return os.path.dirname(os.path.abspath(__file__))
+
+
+def _app_dir():
+    """Writable directory next to the app (or next to the script when run from source)."""
+    if getattr(sys, "frozen", False):
+        return os.path.dirname(os.path.abspath(sys.executable))
+    return os.path.dirname(os.path.abspath(__file__))
+
+
 APP_TITLE = "X Space 录制器"
 APP_VERSION = "1.3"
-BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+BASE_DIR = _app_dir()
+RESOURCE_DIR = _resource_dir()
 SETTINGS_PATH = os.path.join(BASE_DIR, "xspace_tool_settings.json")
-ICON_PATH = os.path.join(BASE_DIR, "assets", "app_icon.ico")
-ICON_PNG = os.path.join(BASE_DIR, "assets", "app_icon.png")
+ICON_PATH = os.path.join(RESOURCE_DIR, "assets", "app_icon.ico")
+ICON_PNG = os.path.join(RESOURCE_DIR, "assets", "app_icon.png")
 
 FONT = "Microsoft YaHei UI"
 MONO = "Consolas"

@@ -12,6 +12,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import threading
 import time
 
@@ -36,6 +37,7 @@ def find_ffplay(explicit=None, ffmpeg_path=None):
     here = os.path.dirname(os.path.abspath(__file__))
     cands += [
         os.path.join(here, "ffplay.exe"),
+        os.path.join(os.path.dirname(os.path.abspath(sys.executable)), "ffplay.exe"),
         r"D:\ffmpeg\bin\ffplay.exe",
         r"C:\ffmpeg\bin\ffplay.exe",
         r"C:\ffmpeg\ffplay.exe",

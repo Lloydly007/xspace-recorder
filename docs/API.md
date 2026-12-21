@@ -1,22 +1,24 @@
-# X Spaces 接口笔记
+# X Spaces API Notes
 
-> 观测时间：2026-12-19（X Web 客户端 / Chrome 159）。接口与 queryId 随 X 前端发版变化，以下为当时实测，仅供学习与排障参考。
+[English](API.md) | [简体中文](API.zh-CN.md)
 
-## 1. 公开解析链（无需登录 Cookie）
+> Observed on 2026-12-19 with the X web client (Chrome 159). Endpoints and query IDs change with X frontend releases; this is a record of behavior at that time for learning and troubleshooting.
 
-`xspace_record.py` 的 `XSpaceClient` 按下面顺序调用；在当时的实测中，用**全新 guest 身份**即可解析任意正在直播的公开 Space。
+## 1. Public resolution chain (no login cookies)
 
-### ① 激活 guest token
+`XSpaceClient` in `xspace_record.py` performs the following calls. In testing, a **fresh guest identity** could resolve any live public Space.
+
+### ① Activate a guest token
 
 ```http
 POST https://api.x.com/1.1/guest/activate.json
-Authorization: Bearer <Web 客户端公开 bearer>
+Authorization: Bearer <public web-client bearer>
 User-Agent: Mozilla/5.0 ...
 ```
 
 `200` → `{"guest_token":"<digits>"}`
 
-- 公开 bearer 是 X Web 前端 JS 内置的客户端凭据（也见 yt-dlp 的 `TwitterSpacesIE` / `twitter.py`），不是用户账号令牌；它随前端版本可能变化，代码里提供 `--bearer` 覆盖。
+- The bearer is a client credential embedded in X's web JS bundle (also used by yt-dlp's `TwitterSpacesIE`). It is not a user account token and may change between frontend builds; override it with `--bearer`.
 
 ### ② AudioSpaceById
 
@@ -24,15 +26,15 @@ User-Agent: Mozilla/5.0 ...
 GET https://x.com/i/api/graphql/<queryId>/AudioSpaceById
     ?variables=<urlencoded JSON>
     &features=<urlencoded JSON>
-Authorization: Bearer <公开 bearer>
+Authorization: Bearer <public bearer>
 x-guest-token: <guest_token>
 x-twitter-active-user: yes
 x-twitter-client-language: en
 ```
 
-`queryId`（2026-12-19 实测有效）：`zm3JmUpYWDXIUsf_33-ZrA`（可用 `--query-id` 覆盖）。
+`queryId` (valid in testing on 2026-12-19): `zm3JmUpYWDXIUsf_33-ZrA` (override with `--query-id`).
 
-`variables` 示例（紧凑 JSON）：
+Example `variables` (compact JSON):
 
 ```json
 {
@@ -47,21 +49,21 @@ x-twitter-client-language: en
 }
 ```
 
-`features` 见 `xspace_record.py` 中 `AUDIO_SPACE_FEATURES`。
+`features` are in `AUDIO_SPACE_FEATURES` in `xspace_record.py`.
 
-响应关键路径（`200`）：
+Key response paths (`200`):
 
 ```text
-data.audioSpace.metadata.title                       # 标题
+data.audioSpace.metadata.title                       # title
 data.audioSpace.metadata.state                       # "Running" / "Ended" / "NotStarted" / ...
-data.audioSpace.metadata.media_key                   # "28_<snowflake>" —— 下一步要用
-data.audioSpace.metadata.started_at                  # 开播时间（毫秒）
-data.audioSpace.metadata.total_live_listeners        # 实时听众数
+data.audioSpace.metadata.media_key                   # "28_<snowflake>" — needed for the next step
+data.audioSpace.metadata.started_at                  # start time (ms)
+data.audioSpace.metadata.total_live_listeners        # live listener count
 data.audioSpace.metadata.is_space_available_for_replay
 data.audioSpace.participants.{admins,speakers,listeners}
 ```
 
-**响应里没有播放地址**，只有 `media_key`。
+**The response does not contain a playback URL** — only `media_key`.
 
 ### ③ live_video_stream/status
 
@@ -69,13 +71,13 @@ data.audioSpace.participants.{admins,speakers,listeners}
 GET https://api.x.com/1.1/live_video_stream/status/<media_key>
 ```
 
-实测这一步**连 Authorization / guest token 都不需要**（普通 curl + 浏览器 UA 即可 200）。响应（节选）：
+In testing this step needed **no Authorization header or guest token** (plain curl with a browser User-Agent returned 200). Response (excerpt):
 
 ```json
 {
   "source": {
     "location": "https://prod-fastly-p.video.pscp.tv/Transcoding/v1/hls/<token>/non_transcode/<region>/<...>/audio-space/dynamic_playlist.m3u8?type=live",
-    "noRedirectPlaybackUrl": "（同上）",
+    "noRedirectPlaybackUrl": "（same as above）",
     "status": "LIVE_PUBLIC",
     "streamType": "HLS"
   },
@@ -87,16 +89,16 @@ GET https://api.x.com/1.1/live_video_stream/status/<media_key>
 }
 ```
 
-- `source.noRedirectPlaybackUrl`（或 `location`）就是 HLS 动态播放列表。URL 路径中的 64 字符 token 由服务端签发，不需要自己计算。
-- 录制中可每 20 秒重新调用一次刷新地址（`xspace_recorder` / GUI 自动做）；若直播刚结束，该接口会开始返回 404。
+- `source.noRedirectPlaybackUrl` (or `location`) is the HLS dynamic playlist. The 64-character token in the path is issued by the server; you do not compute it yourself.
+- While recording, the URL can be refreshed every 20 seconds by calling this endpoint again (the CLI and GUI do this automatically). Once a Space ends, the endpoint starts returning 404.
 
-### ④ dynamic_playlist.m3u8 → AAC 分片
+### ④ dynamic_playlist.m3u8 → AAC segments
 
 ```http
 GET https://prod-fastly-p.video.pscp.tv/Transcoding/v1/hls/<token>/non_transcode/<region>/<...>/audio-space/dynamic_playlist.m3u8?type=live
 ```
 
-`200 application/x-mpegURL`，`Cache-Control: max-age=1`。示例：
+`200 application/x-mpegURL`, `Cache-Control: max-age=1`. Example:
 
 ```m3u
 #EXTM3U
@@ -106,29 +108,29 @@ GET https://prod-fastly-p.video.pscp.tv/Transcoding/v1/hls/<token>/non_transcode
 #EXT-X-MEDIA-SEQUENCE:6221
 #EXT-X-DISCONTINUITY-SEQUENCE:0
 #EXT-X-START:TIME-OFFSET:-8.00
-#EXT-X-PROGRAM-DATE-TIME:2026-12-18T19:21:28.341Z
+#EXT-X-PROGRAM-DATE-TIME:...Z
 #EXTINF:2.987,
 chunk_1797621659000000000_6221_b.aac?type=live
-...（约 4 个分片，滑动窗口约 12 秒）
+...（about 4 segments, ~12 s sliding window）
 ```
 
-- 分片 URI 是相对路径，解析到 `.../audio-space/` 目录下。
-- 分片响应 `content-type: audio/aac`，约 43–45 KB / 3.0 秒；ffprobe：AAC-LC，48 kHz，双声道，约 102 kbps。
-- 分片开头是 `ID3`（`com.apple.streaming.transportStreamTimestamp`，含 `HydraAudioLevel`/`HydraParticipants` 等元数据）后接 ADTS 帧；按序号首尾拼接即得可播放 `.aac`，再 `ffmpeg -c:a copy` 转封装为 `.m4a`。
-- `#EXT-X-START:TIME-OFFSET:-8.00` 是低延迟 HLS 的直播边缘定位（约落后直播 8 秒）。
-- 空间结束后列表停止推进/返回 404；若 `is_space_available_for_replay=false`，滑窗之外的内容无法补回。
+- Segment URIs are relative to `.../audio-space/`.
+- Each segment is `content-type: audio/aac`, ~43–45 KB per ~3.0 s; ffprobe: AAC-LC, 48 kHz, stereo, ~102 kbps.
+- Segments begin with an `ID3` tag (`com.apple.streaming.transportStreamTimestamp`, plus metadata such as `HydraAudioLevel`/`HydraParticipants`) followed by ADTS frames. Concatenating segments in order yields a playable `.aac`; `ffmpeg -c:a copy` losslessly remuxes it to `.m4a`.
+- `#EXT-X-START:TIME-OFFSET:-8.00` targets the low-latency live edge (~8 s behind live).
+- When a Space ends the playlist stops advancing or returns 404. If `is_space_available_for_replay=false`, content outside the sliding window cannot be recovered.
 
-## 2. 其他观察到的端点（未全部用于录制）
+## 2. Other observed endpoints (not all used for recording)
 
-- **网页停靠栏 GraphQL（需登录态）**：`GET https://api.x.com/graphql/<id>/spaceDockSessionQuery?variables={"spaceId":"<id>",...}`。响应 `data.audio_space_by_rest_id` 含 metadata/participants/sharings，**依然没有播放地址**。抓包期间约每 15 秒请求一次，并夹带大量 429（`x-rate-limit-limit: 50`）；不适合轮询。
-- **遥测心跳泄露 `media_asset_url`**：网页播放器每约 3 秒 `POST https://api.x.com/1.1/flow/timeline.json`，form body 形如 `debug=true&log=[{items:[{content_id:"28_...", media_asset_url:"https://...dynamic_playlist.m3u8?type=live", client_media_event:{...}}]}]`。即使不调 AudioSpaceById，在 DevTools 中查看该请求的载荷也能直接看到当前 m3u8 地址。
-- **Periscope 公用心跳**：`GET https://proxsee.pscp.tv/api/v2/pingPublic?session=<JWT>`，约每 30 秒一次；响应 `broadcast` 含 `id/state/status/username/media_key/start/available_for_replay` 等状态信息（`session` 为 463 字符 JWT）。
-- **聊天**：DevTools 中观察到类似 `GET https://api.x.com/live-chat?broadcastId=<id>&sessionId=<...>&cursor=<...>` 的持续请求；`live_video_stream/status` 返回的 `chatToken` / `lifecycleToken` / `chatPermissionType` 应与其相关。本项目的录制不依赖聊天。
-- **live_pipeline**：`POST /1.1/live_pipeline/update_subscriptions` 订阅的是推文互动（`/tweet_engagement/<tweetId>`），与音频流无关。
+- **Web dock GraphQL (requires login session)**: `GET https://api.x.com/graphql/<id>/spaceDockSessionQuery?variables={"spaceId":"<id>",...}`. Response `data.audio_space_by_rest_id` contains metadata/participants/sharings and still **no playback URL**. During a ~7.7-minute capture it was called heavily and hit many 429s (`x-rate-limit-limit: 50`); not suitable for polling.
+- **Telemetry leaks `media_asset_url`**: the web player sends `POST https://api.x.com/1.1/flow/timeline.json` roughly every 3 seconds with a form body like `debug=true&log=[{items:[{content_id:"28_...", media_asset_url:"https://...dynamic_playlist.m3u8?type=live", client_media_event:{...}}]}]`. Even without calling AudioSpaceById, inspecting that request payload in DevTools reveals the current m3u8 URL.
+- **Periscope public heartbeat**: `GET https://proxsee.pscp.tv/api/v2/pingPublic?session=<JWT>` about every 30 seconds; response `broadcast` includes `id/state/status/username/media_key/start/available_for_replay` etc. (`session` is a 463-character JWT).
+- **Chat**: DevTools showed long-lived requests to `https://api.x.com/live-chat?broadcastId=<id>&sessionId=<...>&cursor=<...>`; `chatToken` / `lifecycleToken` / `chatPermissionType` from `live_video_stream/status` are likely related. Recording does not depend on chat.
+- **live_pipeline**: `POST /1.1/live_pipeline/update_subscriptions` subscribes to tweet engagement (`/tweet_engagement/<tweetId>`), unrelated to audio.
 
-## 3. 已知限制
+## 3. Known limitations
 
-- `AudioSpaceById` 的 `queryId` 会随 X 前端更新轮换；404 不代表操作下线，通常只是需要新 queryId。
-- `live_video_stream/status` 当时无需鉴权，但 X 可能随时收紧；届时可带登录 Cookie + `ct0`（脚本支持 `--cookie` / `--csrf-token`，GUI 暂仅支持公开流程）。
-- 只录制正在直播的公开 Space；已结束且官方回放关闭时无法补录。
-- 部分地区可能被地理限制（播放地址会指向 geoblocked）。
+- The `AudioSpaceById` `queryId` rotates when X updates its frontend; a 404 usually means you need the new ID.
+- `live_video_stream/status` was unauthenticated at test time, but X may tighten it. Logged-in cookies + `ct0` are supported by the CLI (`--cookie` / `--csrf-token`); the GUI currently targets the public flow.
+- Only live public Spaces can be recorded; ended Spaces without official replay cannot be recovered.
+- Some regions may be geo-restricted (the playback URL points to a geoblocked endpoint).
